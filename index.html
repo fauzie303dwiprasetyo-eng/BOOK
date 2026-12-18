@@ -101,7 +101,7 @@ select,input[type=number]{width:100%;margin-top:4px;padding:10px;border:1px soli
 <label>Cetak
 <select id="side"><option value="1">1 sisi</option><option value="2">2 sisi (bolak-balik)</option></select></label>
 <label>Susunan
-<select id="mode"><option value="cs">Cut &amp; stack</option><option value="rep">Repeat (halaman sama diulang)</option></select></label>
+<select id="mode"><option value="cs">Cut &amp; stack</option><option value="rep">Repeat (halaman sama diulang)</option><option value="bk">Booklet (staples tengah)</option></select></label>
 <label>Bleed pada PDF
 <select id="src"><option value="mirror">Belum ada, buat dengan mirror</option><option value="have">Sudah ada di PDF</option></select></label>
 </div>
@@ -112,7 +112,7 @@ select,input[type=number]{width:100%;margin-top:4px;padding:10px;border:1px soli
 <div id="info"></div>
 <label class="chk"><input type="checkbox" id="marks" checked> Tambahkan tanda potong (crop marks)</label>
 <button class="b" id="go" style="margin-top:12px">Buat PDF siap cetak</button>
-<p class="note">Tiap halaman dibuat sebesar ukuran asli + bleed di keempat sisi (misalnya 297 × 210 mm + 2 mm = 301 × 214 mm), lalu disusun rapat tanpa jarak di kanvas. Tanda potong berada di tepi potongan, sehingga hasil potong sudah termasuk bleed. Cut &amp; stack: setelah dipotong, tumpukan tinggal disusun berurutan. Repeat: satu halaman diulang memenuhi lembar. Untuk 2 sisi, cetak bolak-balik dengan kertas dibalik ke kiri-kanan (seperti membalik halaman buku). Bleed dibuat dengan mencerminkan tepi halaman, atau dipakai apa adanya bila PDF sudah memuatnya. Halaman diubah menjadi gambar, jadi teks tidak lagi berupa vektor.</p>
+<p class="note">Tiap halaman dibuat sebesar ukuran asli + bleed di keempat sisi (misalnya 297 × 210 mm + 2 mm = 301 × 214 mm), lalu disusun rapat tanpa jarak di kanvas. Tanda potong berada di tepi potongan, sehingga hasil potong sudah termasuk bleed. Cut &amp; stack: setelah dipotong, tumpukan tinggal disusun berurutan. Repeat: satu halaman diulang memenuhi lembar. Booklet: halaman diurutkan otomatis menjadi spread (kelipatan 4 halaman), selalu 2 sisi, tanpa bleed di lipatan, dan satu cetak menghasilkan beberapa booklet yang sama; tanda lipat berwarna abu-abu. Untuk 2 sisi, cetak bolak-balik dengan kertas dibalik ke kiri-kanan (seperti membalik halaman buku). Bleed dibuat dengan mencerminkan tepi halaman, atau dipakai apa adanya bila PDF sudah memuatnya. Halaman diubah menjadi gambar, jadi teks tidak lagi berupa vektor.</p>
 </section>
 </div>
 </div>
@@ -204,12 +204,13 @@ let SW=320,SH=480;
 function layout(){
   const cs=$('#csize').value==='a3'?[297,420]:[320,480];
   if($('#orient').value==='l'){SW=cs[1];SH=cs[0]}else{SW=cs[0];SH=cs[1]}
-  const [W,H]=sizeMM(),b=Math.max(0,+$('#bleed').value||0),m=$('#marks').checked?6:0,BW=W+2*b,BH=H+2*b,AW=SW-2*m,AH=SH-2*m,e=1e-9;
+  const [W0,H]=sizeMM(),bk=$('#mode').value==='bk',W=bk?2*W0:W0,b=Math.max(0,+$('#bleed').value||0),m=$('#marks').checked?6:0,BW=W+2*b,BH=H+2*b,AW=SW-2*m,AH=SH-2*m,e=1e-9;
   const a={c:Math.floor(AW/BW+e),r:Math.floor(AH/BH+e)},o={c:Math.floor(AW/BH+e),r:Math.floor(AH/BW+e)};
   const rot=o.c*o.r>a.c*a.r,g=rot?o:a,cwm=rot?BH:BW,chm=rot?BW:BH,gw=g.c*cwm,gh=g.r*chm;
-  return{W,H,b,m,BW,BH,rot,c:g.c,r:g.r,per:g.c*g.r,cwm,chm,gw,gh,ox:(SW-gw)/2,oy:(SH-gh)/2};
+  return{W,W0,bk,H,b,m,BW,BH,rot,c:g.c,r:g.r,per:g.c*g.r,cwm,chm,gw,gh,ox:(SW-gw)/2,oy:(SH-gh)/2};
 }
 function plan(L){
+  if(L.bk){const P=Math.ceil(pages/4)*4,S=P/4;return{duplex:true,rep:true,units:S,nS:S,P,bk:true}}
   const duplex=$('#side').value==='2',rep=$('#mode').value==='rep',units=duplex?Math.ceil(pages/2):pages,nS=rep?units:Math.max(1,Math.ceil(units/Math.max(1,L.per)));
   return{duplex,rep,units,nS};
 }
@@ -218,9 +219,10 @@ function info(){
   if(!pdf)return;const L=layout();
   if(L.per<1){$('#info').textContent='Ukuran potongan ini terlalu besar untuk kanvas.';return}
   const P=plan(L);
+  if(L.bk){$('#info').textContent='Booklet '+pages+' halaman'+(P.P!==pages?' (+'+(P.P-pages)+' halaman kosong)':'')+' · '+P.nS+' lembar lipat · spread '+r1(L.BW)+' × '+r1(L.BH)+' mm · satu cetak = '+L.per+' booklet ('+L.c+' × '+L.r+(L.rot?', diputar':'')+') · '+P.nS*2+' sisi kanvas';return}
   $('#info').textContent='Ukuran asli '+r1(L.W)+' × '+r1(L.H)+' mm + bleed '+r1(L.b)+' mm = potongan '+r1(L.BW)+' × '+r1(L.BH)+' mm · muat '+L.per+' per lembar ('+L.c+' × '+L.r+(L.rot?', diputar':'')+') · '+P.nS+' lembar kanvas'+(P.duplex?' ('+P.nS*2+' sisi)':'');
 }
-['size','bleed','marks','cw','ch','side','mode','src','orient','csize'].forEach(id=>$('#'+id).addEventListener('input',()=>{$('#cust').hidden=$('#size').value!=='custom';info()}));
+['size','bleed','marks','cw','ch','side','mode','src','orient','csize'].forEach(id=>$('#'+id).addEventListener('input',()=>{$('#cust').hidden=$('#size').value!=='custom';const bk=$('#mode').value==='bk';if(bk)$('#side').value='2';$('#side').disabled=bk;info()}));
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',info));
 
 function drawMarks(sh,L){
@@ -233,6 +235,16 @@ function drawMarks(sh,L){
   for(let k=0;k<=L.r;k++){const y=L.oy+k*L.chm;
     sh.drawLine({start:{x:X(lef-.5),y:Y(y)},end:{x:X(lef-4.5),y:Y(y)},thickness:t});
     sh.drawLine({start:{x:X(rig+.5),y:Y(y)},end:{x:X(rig+4.5),y:Y(y)},thickness:t});
+  }
+  if(L.bk){
+    const f={thickness:t,color:PDFLib.rgb(.45,.45,.45)};
+    if(!L.rot)for(let k=0;k<L.c;k++){const x=L.ox+(k+.5)*L.cwm;
+      sh.drawLine({start:{x:X(x),y:Y(top-.5)},end:{x:X(x),y:Y(top-3.5)},...f});
+      sh.drawLine({start:{x:X(x),y:Y(bot+.5)},end:{x:X(x),y:Y(bot+3.5)},...f});
+    }else for(let k=0;k<L.r;k++){const y=L.oy+(k+.5)*L.chm;
+      sh.drawLine({start:{x:X(lef-.5),y:Y(y)},end:{x:X(lef-3.5),y:Y(y)},...f});
+      sh.drawLine({start:{x:X(rig+.5),y:Y(y)},end:{x:X(rig+3.5),y:Y(y)},...f});
+    }
   }
 }
 
@@ -271,23 +283,59 @@ async function embedPage(doc,i,L,dpi){
   return toImg(c);
 }
 
+async function pageCanvas(no,w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);
+  if(no<=pages)await fitRender(await pdf.getPage(no),x,w,h);
+  return c;
+}
+async function embedSpread(doc,ln,rn,L,dpi){
+  const q=dpi/25.4,have=$('#src').value==='have',bp=Math.round(L.b*q),tw=Math.round(L.W0*q),th=Math.round(L.H*q),cw=2*tw+2*bp,ch=th+2*bp;
+  const c=document.createElement('canvas');c.width=cw;c.height=ch;
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cw,ch);
+  if(have){
+    const pw=tw+2*bp,ph=th+2*bp,a=await pageCanvas(ln,pw,ph),b=await pageCanvas(rn,pw,ph);
+    x.drawImage(a,0,0,pw-bp,ph,0,0,pw-bp,ph);
+    x.drawImage(b,bp,0,pw-bp,ph,bp+tw,0,pw-bp,ph);
+    a.width=b.width=0;
+  }else{
+    const a=await pageCanvas(ln,tw,th),b=await pageCanvas(rn,tw,th);
+    x.drawImage(a,bp,bp);x.drawImage(b,bp+tw,bp);
+    if(bp>0){
+      x.save();x.translate(bp,bp);x.scale(-1,1);x.drawImage(a,0,0,bp,th,0,0,bp,th);x.restore();
+      x.save();x.translate(cw,bp);x.scale(-1,1);x.drawImage(b,tw-bp,0,bp,th,0,0,bp,th);x.restore();
+      x.save();x.translate(0,bp);x.scale(1,-1);x.drawImage(c,0,bp,cw,bp,0,0,cw,bp);x.restore();
+      x.save();x.translate(0,2*bp+th);x.scale(1,-1);x.drawImage(c,0,th,cw,bp,0,0,cw,bp);x.restore();
+    }
+    a.width=b.width=0;
+  }
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
+  const im=await doc.embedJpg(await blob.arrayBuffer());c.width=0;return im;
+}
+
 $('#go').onclick=async()=>{
   const btn=$('#go');btn.disabled=true;
   try{
     let dl=null;try{if(typeof claude!=='undefined')dl=await claude.use('downloads')}catch(e){}
     const dpi=+$('#dpi').value,pt=72/25.4,L=layout();
     if(L.per<1){msg('Ukuran potongan terlalu besar untuk kanvas.');return}
-    const {duplex,rep,units,nS}=plan(L),doc=await PDFLib.PDFDocument.create();
+    const {duplex,rep,units,nS,bk,P}=plan(L),doc=await PDFLib.PDFDocument.create();
     let done=0;
     for(let s=0;s<nS;s++){
       for(const side of(duplex?[0,1]:[0])){
         const sh=doc.addPage([SW*pt,SH*pt]);
         const cache={};
         for(let j=0;j<L.per;j++){
-          const u=rep?s:s+j*nS;if(u>=units)continue;
-          const no=duplex?2*u+1+side:u+1;if(no>pages)continue;
-          if(!cache[no]){msg('Memproses halaman '+(++done)+' dari '+pages+'…');cache[no]=await embedPage(doc,no,L,dpi)}
-          const img=cache[no];
+          let img;
+          if(bk){
+            if(!cache.b){msg('Memproses lembar lipat '+(s+1)+' dari '+nS+' ('+(side?'belakang':'depan')+')…');cache.b=await embedSpread(doc,side?2*s+2:P-2*s,side?P-2*s-1:2*s+1,L,dpi)}
+            img=cache.b;
+          }else{
+            const u=rep?s:s+j*nS;if(u>=units)continue;
+            const no=duplex?2*u+1+side:u+1;if(no>pages)continue;
+            if(!cache[no]){msg('Memproses halaman '+(++done)+' dari '+pages+'…');cache[no]=await embedPage(doc,no,L,dpi)}
+            img=cache[no];
+          }
           let col=j%L.c;const row=Math.floor(j/L.c);if(side)col=L.c-1-col;
           const bx=(L.ox+col*L.cwm)*pt,by=(SH-(L.oy+row*L.chm)-L.chm)*pt,w=L.BW*pt,h=L.BH*pt;
           if(!L.rot)sh.drawImage(img,{x:bx,y:by,width:w,height:h});
@@ -299,7 +347,7 @@ $('#go').onclick=async()=>{
     }
     const bytes=await doc.save();
     msg('Selesai. Pilih lokasi simpan untuk mengunduh.');
-    const fn=name+'-kanvas-'+($('#csize').value==='a3'?'A3':'32x48')+($('#orient').value==='l'?'-lanskap':'-potret')+'-'+(duplex?'2sisi':'1sisi')+'.pdf',blob=new Blob([bytes],{type:'application/pdf'});
+    const fn=name+'-kanvas-'+($('#csize').value==='a3'?'A3':'32x48')+($('#orient').value==='l'?'-lanskap':'-potret')+'-'+(bk?'booklet':duplex?'2sisi':'1sisi')+'.pdf',blob=new Blob([bytes],{type:'application/pdf'});
     if(dl){await dl.save({filename:fn,data:blob})}
     else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
   }catch(e){console.error(e);if(!e||e.code!=='declined')msg('Terjadi kendala saat membuat PDF. Coba resolusi lebih rendah atau PDF yang lebih kecil.')}
