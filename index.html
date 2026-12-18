@@ -91,7 +91,10 @@ select,input[type=number]{width:100%;margin-top:4px;padding:10px;border:1px soli
 <option value="176,250">B5 (176 × 250 mm)</option>
 <option value="custom">Ukuran sendiri…</option>
 </select></label>
-<label>Kanvas cetak<input type="text" value="32 × 48 cm (tetap)" readonly></label>
+<label>Ukuran kanvas
+<select id="csize"><option value="k">32 × 48 cm</option><option value="a3">A3 (29,7 × 42 cm)</option></select></label>
+<label>Arah kanvas
+<select id="orient"><option value="p">Potret</option><option value="l">Lanskap</option></select></label>
 <label>Bleed per sisi (mm, 2 mm = 0,2 cm)<input id="bleed" type="number" min="0" max="10" step="0.5" value="2"></label>
 <label>Resolusi
 <select id="dpi"><option value="200">200 dpi (cepat)</option><option value="300" selected>300 dpi (tajam)</option></select></label>
@@ -109,7 +112,7 @@ select,input[type=number]{width:100%;margin-top:4px;padding:10px;border:1px soli
 <div id="info"></div>
 <label class="chk"><input type="checkbox" id="marks" checked> Tambahkan tanda potong (crop marks)</label>
 <button class="b" id="go" style="margin-top:12px">Buat PDF siap cetak</button>
-<p class="note">Tiap halaman dibuat sebesar ukuran asli + bleed di keempat sisi (misalnya 297 × 210 mm + 2 mm = 301 × 214 mm), lalu disusun rapat tanpa jarak di kanvas 32 × 48 cm. Tanda potong berada di tepi potongan, sehingga hasil potong sudah termasuk bleed. Cut &amp; stack: setelah dipotong, tumpukan tinggal disusun berurutan. Repeat: satu halaman diulang memenuhi lembar. Untuk 2 sisi, cetak bolak-balik dengan flip di sisi panjang. Bleed dibuat dengan mencerminkan tepi halaman, atau dipakai apa adanya bila PDF sudah memuatnya. Halaman diubah menjadi gambar, jadi teks tidak lagi berupa vektor.</p>
+<p class="note">Tiap halaman dibuat sebesar ukuran asli + bleed di keempat sisi (misalnya 297 × 210 mm + 2 mm = 301 × 214 mm), lalu disusun rapat tanpa jarak di kanvas. Tanda potong berada di tepi potongan, sehingga hasil potong sudah termasuk bleed. Cut &amp; stack: setelah dipotong, tumpukan tinggal disusun berurutan. Repeat: satu halaman diulang memenuhi lembar. Untuk 2 sisi, cetak bolak-balik dengan kertas dibalik ke kiri-kanan (seperti membalik halaman buku). Bleed dibuat dengan mencerminkan tepi halaman, atau dipakai apa adanya bila PDF sudah memuatnya. Halaman diubah menjadi gambar, jadi teks tidak lagi berupa vektor.</p>
 </section>
 </div>
 </div>
@@ -197,8 +200,10 @@ function sizeMM(){
   if(v==='custom')return[+$('#cw').value||150,+$('#ch').value||210];
   return v.split(',').map(Number);
 }
-const SW=320,SH=480;
+let SW=320,SH=480;
 function layout(){
+  const cs=$('#csize').value==='a3'?[297,420]:[320,480];
+  if($('#orient').value==='l'){SW=cs[1];SH=cs[0]}else{SW=cs[0];SH=cs[1]}
   const [W,H]=sizeMM(),b=Math.max(0,+$('#bleed').value||0),m=$('#marks').checked?6:0,BW=W+2*b,BH=H+2*b,AW=SW-2*m,AH=SH-2*m,e=1e-9;
   const a={c:Math.floor(AW/BW+e),r:Math.floor(AH/BH+e)},o={c:Math.floor(AW/BH+e),r:Math.floor(AH/BW+e)};
   const rot=o.c*o.r>a.c*a.r,g=rot?o:a,cwm=rot?BH:BW,chm=rot?BW:BH,gw=g.c*cwm,gh=g.r*chm;
@@ -211,11 +216,11 @@ function plan(L){
 const r1=v=>Math.round(v*10)/10;
 function info(){
   if(!pdf)return;const L=layout();
-  if(L.per<1){$('#info').textContent='Ukuran potongan ini terlalu besar untuk kanvas 32 × 48 cm.';return}
+  if(L.per<1){$('#info').textContent='Ukuran potongan ini terlalu besar untuk kanvas.';return}
   const P=plan(L);
   $('#info').textContent='Ukuran asli '+r1(L.W)+' × '+r1(L.H)+' mm + bleed '+r1(L.b)+' mm = potongan '+r1(L.BW)+' × '+r1(L.BH)+' mm · muat '+L.per+' per lembar ('+L.c+' × '+L.r+(L.rot?', diputar':'')+') · '+P.nS+' lembar kanvas'+(P.duplex?' ('+P.nS*2+' sisi)':'');
 }
-['size','bleed','marks','cw','ch','side','mode','src'].forEach(id=>$('#'+id).addEventListener('input',()=>{$('#cust').hidden=$('#size').value!=='custom';info()}));
+['size','bleed','marks','cw','ch','side','mode','src','orient','csize'].forEach(id=>$('#'+id).addEventListener('input',()=>{$('#cust').hidden=$('#size').value!=='custom';info()}));
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',info));
 
 function drawMarks(sh,L){
@@ -271,7 +276,7 @@ $('#go').onclick=async()=>{
   try{
     let dl=null;try{if(typeof claude!=='undefined')dl=await claude.use('downloads')}catch(e){}
     const dpi=+$('#dpi').value,pt=72/25.4,L=layout();
-    if(L.per<1){msg('Ukuran potongan terlalu besar untuk kanvas 32 × 48 cm.');return}
+    if(L.per<1){msg('Ukuran potongan terlalu besar untuk kanvas.');return}
     const {duplex,rep,units,nS}=plan(L),doc=await PDFLib.PDFDocument.create();
     let done=0;
     for(let s=0;s<nS;s++){
@@ -294,7 +299,7 @@ $('#go').onclick=async()=>{
     }
     const bytes=await doc.save();
     msg('Selesai. Pilih lokasi simpan untuk mengunduh.');
-    const fn=name+'-kanvas-32x48-'+(duplex?'2sisi':'1sisi')+'.pdf',blob=new Blob([bytes],{type:'application/pdf'});
+    const fn=name+'-kanvas-'+($('#csize').value==='a3'?'A3':'32x48')+($('#orient').value==='l'?'-lanskap':'-potret')+'-'+(duplex?'2sisi':'1sisi')+'.pdf',blob=new Blob([bytes],{type:'application/pdf'});
     if(dl){await dl.save({filename:fn,data:blob})}
     else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
   }catch(e){console.error(e);if(!e||e.code!=='declined')msg('Terjadi kendala saat membuat PDF. Coba resolusi lebih rendah atau PDF yang lebih kecil.')}
